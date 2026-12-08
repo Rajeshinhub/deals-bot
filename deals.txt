@@ -1,0 +1,2 @@
+https://www.amazon.in/dp/PRODUCTID | Product name, 40% off
+https://www.amazon.in/dp/PRODUCTID2 | Another product, price drop
