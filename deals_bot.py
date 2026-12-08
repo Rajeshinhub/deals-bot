@@ -19,7 +19,7 @@ FEEDS = []  # optional: RSS feeds you are allowed to reuse
 DEALS_FILE = "deals.txt"
 STATE_FILE = "posted.json"
 MAX_POSTS_PER_RUN = 3
-SHORTENERS = ("amzn.to", "bit.ly", "fkrt.it", "tinyurl.com")
+SHORTENERS = ("amzn.to", "amzn.in", "a.co", "bit.ly", "fkrt.it", "tinyurl.com")
 
 
 def load_state():
