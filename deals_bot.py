@@ -1,0 +1,108 @@
+"""Telegram affiliate deals bot (manual queue + optional RSS feeds).
+Secrets: TG_TOKEN, TG_CHAT (e.g. @mychannel), AMAZON_TAG (e.g. mytag-21)
+Add deals to deals.txt, one per line:  https://www.amazon.in/dp/XXXX | Short title or offer
+"""
+import html
+import json
+import os
+import time
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+
+import feedparser
+import requests
+
+TOKEN = os.environ["TG_TOKEN"]
+CHAT = os.environ["TG_CHAT"]
+AMAZON_TAG = os.environ.get("AMAZON_TAG", "")
+
+FEEDS = []  # optional: RSS feeds you are allowed to reuse
+DEALS_FILE = "deals.txt"
+STATE_FILE = "posted.json"
+MAX_POSTS_PER_RUN = 3
+SHORTENERS = ("amzn.to", "bit.ly", "fkrt.it", "tinyurl.com")
+
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return set(json.load(f))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return set()
+
+
+def save_state(seen):
+    with open(STATE_FILE, "w") as f:
+        json.dump(sorted(seen)[-2000:], f)
+
+
+def resolve(url):
+    if urlparse(url).netloc.lower() in SHORTENERS:
+        try:
+            return requests.head(url, allow_redirects=True, timeout=10).url
+        except requests.RequestException:
+            return url
+    return url
+
+
+def add_affiliate(url):
+    url = resolve(url)
+    p = urlparse(url)
+    if "amazon." in p.netloc.lower() and AMAZON_TAG:
+        keep = {k: v[0] for k, v in parse_qs(p.query).items() if k in ("th", "psc")}
+        keep["tag"] = AMAZON_TAG
+        return urlunparse(p._replace(query=urlencode(keep)))
+    return url
+
+
+def send(text):
+    r = requests.post(
+        f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+        json={"chat_id": CHAT, "text": text, "parse_mode": "HTML"},
+        timeout=20,
+    )
+    r.raise_for_status()
+
+
+def manual_deals():
+    try:
+        lines = open(DEALS_FILE, encoding="utf-8").read().splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        url, _, title = line.partition("|")
+        url = url.strip()
+        if url.startswith("http"):
+            yield url, url, (title.strip() or "Deal of the day")
+
+
+def feed_deals():
+    for feed_url in FEEDS:
+        for e in feedparser.parse(feed_url).entries:
+            key = e.get("id") or e.get("link")
+            if key and e.get("link"):
+                yield key, e.link, e.title.strip()
+
+
+def main():
+    seen = load_state()
+    posted = 0
+    for key, url, title in list(manual_deals()) + list(feed_deals()):
+        if key in seen:
+            continue
+        link = add_affiliate(url)
+        send(f"🔥 <b>{html.escape(title)}</b>\n\n🛒 {html.escape(link)}\n\n"
+             "<i>Affiliate link: I may earn a commission.</i>")
+        seen.add(key)
+        posted += 1
+        time.sleep(3)
+        if posted >= MAX_POSTS_PER_RUN:
+            break
+    save_state(seen)
+    print(f"Posted {posted} deals")
+
+
+if __name__ == "__main__":
+    main()
