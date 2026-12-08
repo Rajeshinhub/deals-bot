@@ -1,0 +1,2 @@
+# Add one Amazon Special Link per line. Format: URL | Title | Optional note
+# Paste the exact Special Link generated in Amazon Associates Central.
